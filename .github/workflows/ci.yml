@@ -30,7 +30,8 @@ jobs:
     - name: Install Go
       uses: actions/setup-go@v4
       with:
-        go-version-file: go.mod
+        go-version: stable
+        check-latest: true
 
     - name: Print Go version and environment
       id: vars
