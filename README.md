@@ -62,7 +62,26 @@ https://example.com {
 }
 ```
 
-The configuration accepts multiple identities whose values can be determined via [environment variables](https://caddyserver.com/docs/caddyfile/concepts#environment-variables).
+The configuration accepts multiple recipients and identities. Repeat `recipient` and `identity` to add them:
+
+```caddyfile
+{
+	storage encrypted {
+		backend file_system {
+			root /var/caddy/storage
+		}
+		provider local {
+			key age {
+				recipient age1pjtsgtdh79nksq08ujpx8hrup0yrpn4sw3gxl4yyh0vuggjjp3ls7f42y2
+				recipient {$AGE_RECIPIENT_2}
+				identity AGE-SECRET-KEY-16E6P6H93CXNPZQRJVNA5NMK4X06ZHCDU4ED9U89E3PZMASSMC46SX99PEW
+			}
+		}
+	}
+}
+```
+
+Recipient and identity values can be determined via [environment variables](https://caddyserver.com/docs/caddyfile/concepts#environment-variables).
 
 ```caddyfile
 {
@@ -123,7 +142,10 @@ The simplest configuration of this module can be as follows:
 				"keys": [
 					{
 						"type": "age",
-						"recipient": "age1pjtsgtdh79nksq08ujpx8hrup0yrpn4sw3gxl4yyh0vuggjjp3ls7f42y2",
+						"recipients": [
+							"age1pjtsgtdh79nksq08ujpx8hrup0yrpn4sw3gxl4yyh0vuggjjp3ls7f42y2",
+							"{env.AGE_RECIPIENT_2}"
+						],
 						"identities": ["AGE-SECRET-KEY-16E6P6H93CXNPZQRJVNA5NMK4X06ZHCDU4ED9U89E3PZMASSMC46SX99PEW"]
 					}
 				]

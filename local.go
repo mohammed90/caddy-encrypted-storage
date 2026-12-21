@@ -10,7 +10,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 
 	"github.com/getsops/sops/v3"
 	"github.com/getsops/sops/v3/age"
@@ -64,17 +63,11 @@ func (s *Local) Provision(ctx caddy.Context) error {
 	if len(s.Keys) == 0 {
 		return errors.New("field 'keys' cannot be empty")
 	}
-	iKeys, err := ctx.LoadModule(s, "Keys")
+	keyGroups, err := loadKeyGroups(ctx, s, "Keys")
 	if err != nil {
 		return err
 	}
-	for _, iKey := range iKeys.([]any) {
-		key, ok := iKey.(MasterkeyConverter)
-		if !ok {
-			return fmt.Errorf("expected key to be of type sops.Key, but got %T", iKey)
-		}
-		s.keysGroups = append(s.keysGroups, sops.KeyGroup{key.ToMasterkey()})
-	}
+	s.keysGroups = append(s.keysGroups, keyGroups...)
 
 	return nil
 }

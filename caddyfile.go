@@ -72,11 +72,12 @@ func (s *Local) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
 			if err != nil {
 				return err
 			}
-			k, ok := unm.(MasterkeyConverter)
-			if !ok {
+			_, singularConverter := unm.(MasterkeyConverter)
+			_, pluralConverter := unm.(MasterkeysConverter)
+			if !singularConverter && !pluralConverter {
 				return d.Errf("module %s (%T) is not a supported storage implementation (requires caddy.StorageConvertor)", modID, unm)
 			}
-			s.Keys = append(s.Keys, caddyconfig.JSONModuleObject(k, "type", name, nil))
+			s.Keys = append(s.Keys, caddyconfig.JSONModuleObject(unm, "type", name, nil))
 		default:
 			return d.Errf("unrecognized parameter '%s'", d.Val())
 		}
@@ -97,10 +98,7 @@ func (s *Age) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
 			if !d.NextArg() {
 				return d.ArgErr()
 			}
-			if len(s.Recipient) > 0 {
-				return d.Err("recipient already specified")
-			}
-			s.Recipient = d.Val()
+			s.Recipients = append(s.Recipients, d.Val())
 		case "identity":
 			if !d.NextArg() {
 				return d.ArgErr()

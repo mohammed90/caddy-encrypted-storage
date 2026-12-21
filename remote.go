@@ -53,17 +53,11 @@ func (r *Remote) Provision(ctx caddy.Context) error {
 	if len(r.Keys) == 0 {
 		return errors.New("field 'keys' cannot be empty")
 	}
-	iKeys, err := ctx.LoadModule(r, "Keys")
+	keyGroups, err := loadKeyGroups(ctx, r, "Keys")
 	if err != nil {
 		return err
 	}
-	for _, iKey := range iKeys.([]any) {
-		key, ok := iKey.(MasterkeyConverter)
-		if !ok {
-			return fmt.Errorf("expected key to be of type sops.Key, but got %T", iKey)
-		}
-		r.keysGroups = append(r.keysGroups, sops.KeyGroup{key.ToMasterkey()})
-	}
+	r.keysGroups = append(r.keysGroups, keyGroups...)
 	c, err := grpc.NewClient(r.Address)
 	if err != nil {
 		return fmt.Errorf("failed to connect to key service: %v", err)

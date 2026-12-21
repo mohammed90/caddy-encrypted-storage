@@ -28,6 +28,36 @@ type MasterkeyConverter interface {
 	ToMasterkey() keys.MasterKey
 }
 
+// MasterkeysConverter allows conversion from a custom key type
+// to multiple SOPS `keys.MasterKey` values that belong in one key group.
+type MasterkeysConverter interface {
+	ToMasterkeys() []keys.MasterKey
+}
+
+func loadKeyGroups(ctx caddy.Context, module caddy.Module, field string) ([]sops.KeyGroup, error) {
+	iKeys, err := ctx.LoadModule(module, field)
+	if err != nil {
+		return nil, err
+	}
+
+	var groups []sops.KeyGroup
+	for _, iKey := range iKeys.([]any) {
+		if keysConverter, ok := iKey.(MasterkeysConverter); ok {
+			masterkeys := keysConverter.ToMasterkeys()
+			if len(masterkeys) > 0 {
+				groups = append(groups, sops.KeyGroup(masterkeys))
+			}
+			continue
+		}
+		key, ok := iKey.(MasterkeyConverter)
+		if !ok {
+			return nil, fmt.Errorf("expected key to be of type sops.Key, but got %T", iKey)
+		}
+		groups = append(groups, sops.KeyGroup{key.ToMasterkey()})
+	}
+	return groups, nil
+}
+
 // KeyGroupProvider allows the `encrypted` storage module to
 // obtain the keys from the encryption provider
 type KeyGroupProvider interface {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"testing"
 
+	filippoage "filippo.io/age"
 	"github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/caddytest"
 	_ "github.com/caddyserver/caddy/v2/modules/standard"
@@ -95,6 +96,134 @@ func TestStorageWithAgeEncryption(t *testing.T) {
 	}
 }
 
+func TestAgeMultipleRecipients(t *testing.T) {
+	identity1, err := filippoage.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity2, err := filippoage.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, _ := caddy.NewContext(caddy.Context{Context: context.Background()})
+	a := Age{Recipients: []string{identity1.Recipient().String(), identity2.Recipient().String()}}
+	if err := a.Provision(ctx); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	if got := len(a.ToMasterkeys()); got != 2 {
+		t.Fatalf("expected 2 master keys, got %d", got)
+	}
+}
+
+func TestStorageWithMultipleAgeRecipients(t *testing.T) {
+	identity1, err := filippoage.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity2, err := filippoage.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipients := []string{identity1.Recipient().String(), identity2.Recipient().String()}
+	identities := []string{identity1.String(), identity2.String()}
+	dataDir := t.TempDir()
+
+	writer := provisionAgeStorage(t, dataDir, recipients, identities)
+	if err := writer.Store(context.Background(), key, []byte(val)); err != nil {
+		t.Fatalf("store: %v", err)
+	}
+
+	for i := range recipients {
+		t.Run(fmt.Sprintf("recipient_%d", i+1), func(t *testing.T) {
+			reader := provisionAgeStorage(t, dataDir, recipients[i:i+1], identities[i:i+1])
+			got, err := reader.Load(context.Background(), key)
+			if err != nil {
+				t.Fatalf("load: %v", err)
+			}
+			if string(got) != val {
+				t.Fatalf("decrypted value = %q, want %q", got, val)
+			}
+		})
+	}
+}
+
+func TestAgeLegacyRecipientJSON(t *testing.T) {
+	var a Age
+	if err := json.Unmarshal([]byte(fmt.Sprintf(`{"recipient":%q,"identities":[%q]}`, recipient, ageId)), &a); err != nil {
+		t.Fatalf("unmarshal legacy recipient: %v", err)
+	}
+
+	ctx, _ := caddy.NewContext(caddy.Context{Context: context.Background()})
+	if err := a.Provision(ctx); err != nil {
+		t.Fatalf("provision legacy recipient: %v", err)
+	}
+	if got := len(a.ToMasterkeys()); got != 1 {
+		t.Fatalf("expected one master key, got %d", got)
+	}
+	if a.Recipient != "" || len(a.Recipients) != 1 || a.Recipients[0] != recipient {
+		t.Fatalf("legacy recipient was not normalized: recipient=%q recipients=%v", a.Recipient, a.Recipients)
+	}
+}
+
+func TestAgeRecipientsShareKeyGroup(t *testing.T) {
+	identity1, err := filippoage.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity2, err := filippoage.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	keyConfig, err := json.Marshal(map[string]any{
+		"type":       "age",
+		"recipients": []string{identity1.Recipient().String(), identity2.Recipient().String()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, _ := caddy.NewContext(caddy.Context{Context: context.Background()})
+	groups, err := loadKeyGroups(ctx, &Remote{Keys: []json.RawMessage{keyConfig}}, "Keys")
+	if err != nil {
+		t.Fatalf("load key groups: %v", err)
+	}
+	if len(groups) != 1 {
+		t.Fatalf("expected one key group, got %d", len(groups))
+	}
+	if len(groups[0]) != 2 {
+		t.Fatalf("expected two master keys in one group, got %d", len(groups[0]))
+	}
+}
+
+func provisionAgeStorage(t *testing.T, dataDir string, recipients, identities []string) *Storage {
+	t.Helper()
+	backend, err := json.Marshal(map[string]string{"module": "file_system", "root": dataDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encryption, err := json.Marshal(map[string]any{
+		"provider": "local",
+		"keys": []any{map[string]any{
+			"type":       "age",
+			"recipients": recipients,
+			"identities": identities,
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, _ := caddy.NewContext(caddy.Context{Context: context.Background()})
+	s := &Storage{
+		RawBackend: backend,
+		Encryption: []json.RawMessage{encryption},
+	}
+	if err := s.Provision(ctx); err != nil {
+		t.Fatalf("provision storage: %v", err)
+	}
+	return s
+}
+
 func TestCaddyfileAdaptToJSON(t *testing.T) {
 	testcases := []struct {
 		name   string
@@ -131,7 +260,53 @@ func TestCaddyfileAdaptToJSON(t *testing.T) {
 						"identities": [
 							"AGE-SECRET-KEY-16E6P6H93CXNPZQRJVNA5NMK4X06ZHCDU4ED9U89E3PZMASSMC46SX99PEW"
 						],
-						"recipient": "age1pjtsgtdh79nksq08ujpx8hrup0yrpn4sw3gxl4yyh0vuggjjp3ls7f42y2",
+						"recipients": [
+							"age1pjtsgtdh79nksq08ujpx8hrup0yrpn4sw3gxl4yyh0vuggjjp3ls7f42y2"
+						],
+						"type": "age"
+					}
+				],
+				"provider": "local"
+			}
+		],
+		"module": "encrypted"
+	}
+}`,
+		},
+		{
+			name: "multiple age recipients",
+			input: fmt.Sprintf(`{
+	storage encrypted {
+		backend file_system {
+			root /var/caddy/storage
+		}
+		provider local {
+			key age {
+				recipient %s
+				recipient %s
+				identity %s
+			}
+		}
+	}
+}
+`, recipient, recipient, ageId),
+			output: `{
+	"storage": {
+		"backend": {
+			"module": "file_system",
+			"root": "/var/caddy/storage"
+		},
+		"encryption": [
+			{
+				"keys": [
+					{
+						"identities": [
+							"AGE-SECRET-KEY-16E6P6H93CXNPZQRJVNA5NMK4X06ZHCDU4ED9U89E3PZMASSMC46SX99PEW"
+						],
+						"recipients": [
+							"age1pjtsgtdh79nksq08ujpx8hrup0yrpn4sw3gxl4yyh0vuggjjp3ls7f42y2",
+							"age1pjtsgtdh79nksq08ujpx8hrup0yrpn4sw3gxl4yyh0vuggjjp3ls7f42y2"
+						],
 						"type": "age"
 					}
 				],
