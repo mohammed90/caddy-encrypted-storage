@@ -16,16 +16,10 @@ jobs:
       # Default is true, cancels jobs for other platforms in the matrix if one fails
       fail-fast: false
       matrix:
-        os: 
+        os:
           - ubuntu-latest
           - macos-latest
           - windows-latest
-        go: 
-          - '1.24'
-
-        include:
-        - go: '1.24'
-          GO_SEMVER: '~1.24.0'
 
     runs-on: ${{ matrix.os }}
 
@@ -36,8 +30,7 @@ jobs:
     - name: Install Go
       uses: actions/setup-go@v4
       with:
-        go-version: ${{ matrix.GO_SEMVER }}
-        check-latest: true
+        go-version-file: go.mod
 
     - name: Print Go version and environment
       id: vars
@@ -54,9 +47,7 @@ jobs:
         echo "short_sha=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
 
     - name: Get dependencies
-      run: |
-        go get -v -t -d ./...
-        # mkdir test-results
+      run: go mod download
 
     # Commented bits below were useful to allow the job to continue
     # even if the tests fail, so we can publish the report separately
