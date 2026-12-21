@@ -124,6 +124,30 @@ https://example.com {
 }
 ```
 
+### Remote provider
+
+The `remote` provider sends SOPS key-service gRPC requests to the configured address for data-key encryption and decryption. The remote endpoint must implement the SOPS `KeyService` protocol. Configure the endpoint and the public key information used to wrap data keys:
+
+```caddyfile
+{
+	storage encrypted {
+		backend file_system {
+			root /var/caddy/storage
+		}
+		provider remote {
+			address keyservice.example.com:50051
+			key age {
+				recipient age1pjtsgtdh79nksq08ujpx8hrup0yrpn4sw3gxl4yyh0vuggjjp3ls7f42y2
+			}
+		}
+	}
+}
+```
+
+The `key` entries describe the master keys to SOPS; the matching private key material must be available to the remote key service. For example, with an age key, configure the age recipient here and make the corresponding identity available to the remote service.
+
+The provider currently connects using gRPC without TLS or other transport-level authentication, matching the SOPS CLI key-service client. Use only a trusted network or protect the connection with an encrypted and authenticated tunnel. The `address` value is a gRPC target, typically `host:port`.
+
 ### JSON
 
 The simplest configuration of this module can be as follows:
@@ -153,6 +177,32 @@ The simplest configuration of this module can be as follows:
 		]
 	}
 	// ... rest of Caddy configuration
+}
+```
+
+For a remote key service, set the provider to `remote` and provide its gRPC address and key configuration as part of the encrypted storage module:
+
+```json
+{
+	"storage": {
+		"module": "encrypted",
+		"backend": {
+			"module": "file_system",
+			"root": "/var/caddy/storage"
+		},
+		"encryption": [
+			{
+				"provider": "remote",
+				"address": "keyservice.example.com:50051",
+				"keys": [
+					{
+						"type": "age",
+						"recipients": ["age1pjtsgtdh79nksq08ujpx8hrup0yrpn4sw3gxl4yyh0vuggjjp3ls7f42y2"]
+					}
+				]
+			}
+		]
+	}
 }
 ```
 

@@ -85,6 +85,50 @@ func (s *Local) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
 	return nil
 }
 
+func (r *Remote) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
+	if !d.Next() {
+		return d.ArgErr()
+	}
+	if d.NextArg() {
+		return d.ArgErr()
+	}
+	for nesting := d.Nesting(); d.NextBlock(nesting); {
+		switch d.Val() {
+		case "address":
+			if !d.NextArg() {
+				return d.ArgErr()
+			}
+			address := d.Val()
+			if d.NextArg() {
+				return d.ArgErr()
+			}
+			if r.Address != "" {
+				return d.Err("address already specified")
+			}
+			r.Address = address
+		case "key":
+			if !d.NextArg() {
+				return d.ArgErr()
+			}
+			name := d.Val()
+			modID := "caddy.storage.encrypted.key." + name
+			unm, err := caddyfile.UnmarshalModule(d, modID)
+			if err != nil {
+				return err
+			}
+			_, singularConverter := unm.(MasterkeyConverter)
+			_, pluralConverter := unm.(MasterkeysConverter)
+			if !singularConverter && !pluralConverter {
+				return d.Errf("module %s (%T) is not a supported key implementation", modID, unm)
+			}
+			r.Keys = append(r.Keys, caddyconfig.JSONModuleObject(unm, "type", name, nil))
+		default:
+			return d.Errf("unrecognized parameter '%s'", d.Val())
+		}
+	}
+	return nil
+}
+
 func (s *Age) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
 	if !d.Next() {
 		return d.ArgErr()

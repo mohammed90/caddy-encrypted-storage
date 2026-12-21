@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"testing"
 
@@ -14,6 +15,8 @@ import (
 	_ "github.com/caddyserver/caddy/v2/modules/standard"
 	"github.com/caddyserver/certmagic"
 	"github.com/getsops/sops/v3/age"
+	"github.com/getsops/sops/v3/keyservice"
+	"google.golang.org/grpc"
 )
 
 func must(k *age.MasterKey, e error) *age.MasterKey {
@@ -196,6 +199,65 @@ func TestAgeRecipientsShareKeyGroup(t *testing.T) {
 	}
 }
 
+func TestRemoteProviderKeyService(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer()
+	local := &Local{Keys: []json.RawMessage{json.RawMessage(fmt.Sprintf(
+		`{"type":"age","recipients":[%q],"identities":[%q]}`, recipient, ageId,
+	))}}
+	ctx, _ := caddy.NewContext(caddy.Context{Context: context.Background()})
+	if err := local.Provision(ctx); err != nil {
+		t.Fatalf("provision local key service: %v", err)
+	}
+	keyservice.RegisterKeyServiceServer(server, local)
+	go func() {
+		_ = server.Serve(listener)
+	}()
+	t.Cleanup(server.Stop)
+
+	remote := &Remote{
+		Address: listener.Addr().String(),
+		Keys: []json.RawMessage{json.RawMessage(fmt.Sprintf(
+			`{"type":"age","recipients":[%q]}`, recipient,
+		))},
+	}
+	if err := remote.Provision(ctx); err != nil {
+		t.Fatalf("provision remote provider: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := remote.Cleanup(); err != nil {
+			t.Errorf("clean up remote provider: %v", err)
+		}
+	})
+
+	client := remote.KeyServiceClient()
+	request := &keyservice.EncryptRequest{
+		Key: &keyservice.Key{
+			KeyType: &keyservice.Key_AgeKey{
+				AgeKey: &keyservice.AgeKey{Recipient: recipient},
+			},
+		},
+		Plaintext: []byte(val),
+	}
+	encrypted, err := client.Encrypt(ctx, request)
+	if err != nil {
+		t.Fatalf("encrypt through remote key service: %v", err)
+	}
+	decrypted, err := client.Decrypt(ctx, &keyservice.DecryptRequest{
+		Key:        request.Key,
+		Ciphertext: encrypted.Ciphertext,
+	})
+	if err != nil {
+		t.Fatalf("decrypt through remote key service: %v", err)
+	}
+	if string(decrypted.Plaintext) != val {
+		t.Fatalf("decrypted plaintext = %q, want %q", decrypted.Plaintext, val)
+	}
+}
+
 func provisionAgeStorage(t *testing.T, dataDir string, recipients, identities []string) *Storage {
 	t.Helper()
 	backend, err := json.Marshal(map[string]string{"module": "file_system", "root": dataDir})
@@ -311,6 +373,46 @@ func TestCaddyfileAdaptToJSON(t *testing.T) {
 					}
 				],
 				"provider": "local"
+			}
+		],
+		"module": "encrypted"
+	}
+}`,
+		},
+		{
+			name: "remote provider",
+			input: fmt.Sprintf(`{
+	storage encrypted {
+		backend file_system {
+			root /var/caddy/storage
+		}
+		provider remote {
+			address localhost:50051
+			key age {
+				recipient %s
+			}
+		}
+	}
+}
+`, recipient),
+			output: `{
+	"storage": {
+		"backend": {
+			"module": "file_system",
+			"root": "/var/caddy/storage"
+		},
+		"encryption": [
+			{
+				"address": "localhost:50051",
+				"keys": [
+					{
+						"recipients": [
+							"age1pjtsgtdh79nksq08ujpx8hrup0yrpn4sw3gxl4yyh0vuggjjp3ls7f42y2"
+						],
+						"type": "age"
+					}
+				],
+				"provider": "remote"
 			}
 		],
 		"module": "encrypted"

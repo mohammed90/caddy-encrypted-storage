@@ -1,14 +1,15 @@
 package encryptedstorage
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/getsops/sops/v3"
 	"github.com/getsops/sops/v3/keyservice"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 
 	"github.com/caddyserver/caddy/v2"
 )
@@ -17,39 +18,57 @@ func init() {
 	caddy.RegisterModule(Remote{})
 }
 
+// Remote configures a SOPS key service hosted by a remote gRPC endpoint.
+//
+// The service handles master-key encryption and decryption requests, while
+// Remote supplies the master-key configuration used by SOPS. The connection
+// does not use TLS or transport authentication, so it should be protected by
+// a trusted network or an encrypted tunnel.
+//
+// See the SOPS documentation for details about key services:
+// https://getsops.io/docs/usage/advanced/#using-sops-key-service
 type Remote struct {
+	// Address is the gRPC target of the remote SOPS key service, usually
+	// in host:port form.
 	Address string `json:"address,omitempty"`
 
-	Keys       []json.RawMessage `json:"keys,omitempty" caddy:"namespace=caddy.storage.encrypted.key inline_key=type"`
+	// Keys are the SOPS master keys used to generate and decrypt data keys.
+	// Their corresponding private key material must be available to the
+	// remote key service.
+	Keys []json.RawMessage `json:"keys,omitempty" caddy:"namespace=caddy.storage.encrypted.key inline_key=type"`
+
 	keysGroups []sops.KeyGroup
 
-	ctx  context.Context
 	conn *grpc.ClientConn
 }
 
-// KeyServiceClient implements KeyServiceClientProvider.
+// KeyServiceClient returns a client for sending SOPS key-service requests to
+// the configured remote endpoint.
 func (r *Remote) KeyServiceClient() keyservice.KeyServiceClient {
 	return keyservice.NewKeyServiceClient(r.conn)
 }
 
-// KeyGroup implements KeyGroupGetter.
+// KeyGroup returns the configured SOPS master keys grouped for encryption.
 func (r *Remote) KeyGroup() []sops.KeyGroup {
 	return r.keysGroups
 }
 
-// CaddyModule implements caddy.Module.
+// CaddyModule returns the Caddy module information for the remote provider.
 func (Remote) CaddyModule() caddy.ModuleInfo {
 	return caddy.ModuleInfo{
-		ID: "caddy.storage.encrypted.remote",
+		ID: "caddy.storage.encrypted.provider.remote",
 		New: func() caddy.Module {
 			return new(Remote)
 		},
 	}
 }
 
-// Provision implements caddy.Provisioner.
+// Provision loads the configured master keys and creates a gRPC client for
+// the remote key service.
 func (r *Remote) Provision(ctx caddy.Context) error {
-	r.ctx = ctx
+	if strings.TrimSpace(r.Address) == "" {
+		return errors.New("field 'address' cannot be empty")
+	}
 	if len(r.Keys) == 0 {
 		return errors.New("field 'keys' cannot be empty")
 	}
@@ -58,16 +77,19 @@ func (r *Remote) Provision(ctx caddy.Context) error {
 		return err
 	}
 	r.keysGroups = append(r.keysGroups, keyGroups...)
-	c, err := grpc.NewClient(r.Address)
+	c, err := grpc.NewClient(r.Address, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
-		return fmt.Errorf("failed to connect to key service: %v", err)
+		return fmt.Errorf("failed to create key service client: %w", err)
 	}
 	r.conn = c
 	return nil
 }
 
-// Cleanup implements caddy.CleanerUpper.
+// Cleanup closes the connection to the remote key service.
 func (r *Remote) Cleanup() error {
+	if r.conn == nil {
+		return nil
+	}
 	return r.conn.Close()
 }
 
