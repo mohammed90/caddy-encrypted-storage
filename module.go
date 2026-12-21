@@ -10,7 +10,6 @@ import (
 	"github.com/caddyserver/certmagic"
 	"github.com/getsops/sops/v3"
 	"github.com/getsops/sops/v3/aes"
-	"github.com/getsops/sops/v3/cmd/sops/common"
 	"github.com/getsops/sops/v3/keys"
 	"github.com/getsops/sops/v3/keyservice"
 	jsonstore "github.com/getsops/sops/v3/stores/json"
@@ -134,12 +133,7 @@ func (s *Storage) Load(ctx context.Context, key string) ([]byte, error) {
 	}
 	tree.FilePath = key
 
-	_, err = common.DecryptTree(common.DecryptTreeOpts{
-		Tree:        &tree,
-		KeyServices: s.keyServiceClients,
-		IgnoreMac:   false,
-		Cipher:      aes.NewCipher(),
-	})
+	_, err = decryptTree(&tree, s.keyServiceClients, aes.NewCipher())
 	if err != nil {
 		return nil, fmt.Errorf("error decrypting tree: %s", err)
 	}
@@ -178,11 +172,7 @@ func (s *Storage) Store(ctx context.Context, key string, value []byte) error {
 	if len(errs) > 0 {
 		return fmt.Errorf("could not generate data key: %s", errs)
 	}
-	if err := common.EncryptTree(common.EncryptTreeOpts{
-		Tree:    &tree,
-		Cipher:  cipher,
-		DataKey: dataKey,
-	}); err != nil {
+	if err := encryptTree(&tree, cipher, dataKey); err != nil {
 		return err
 	}
 
