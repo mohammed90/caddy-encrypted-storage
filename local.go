@@ -10,17 +10,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"reflect"
 
 	"github.com/getsops/sops/v3"
 	"github.com/getsops/sops/v3/age"
 	"github.com/getsops/sops/v3/azkv"
 	"github.com/getsops/sops/v3/gcpkms"
 	"github.com/getsops/sops/v3/hcvault"
+	"github.com/getsops/sops/v3/keys"
 	"github.com/getsops/sops/v3/keyservice"
 	"github.com/getsops/sops/v3/kms"
 	"github.com/getsops/sops/v3/pgp"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/caddyserver/caddy/v2"
 )
@@ -74,7 +78,37 @@ func (s *Local) Provision(ctx caddy.Context) error {
 
 // Encrypt implements keyservice.KeyServiceServer.
 func (s *Local) Encrypt(ctx context.Context, req *keyservice.EncryptRequest) (*keyservice.EncryptResponse, error) {
+	if req != nil && req.Key != nil {
+		for _, kg := range s.keysGroups {
+			for _, mk := range kg {
+				key := keyservice.KeyFromMasterKey(mk)
+				if !proto.Equal(req.Key, &key) {
+					continue
+				}
+				keyCopy, err := copyMasterKey(mk)
+				if err != nil {
+					return nil, err
+				}
+				if err := keyCopy.Encrypt(req.Plaintext); err != nil {
+					return nil, err
+				}
+				return &keyservice.EncryptResponse{
+					Ciphertext: keyCopy.EncryptedDataKey(),
+				}, nil
+			}
+		}
+	}
 	return s.s.Encrypt(ctx, req)
+}
+
+func copyMasterKey(mk keys.MasterKey) (keys.MasterKey, error) {
+	value := reflect.ValueOf(mk)
+	if value.Kind() != reflect.Pointer || value.IsNil() {
+		return nil, fmt.Errorf("cannot copy master key of type %T", mk)
+	}
+	copy := reflect.New(value.Type().Elem())
+	copy.Elem().Set(value.Elem())
+	return copy.Interface().(keys.MasterKey), nil
 }
 
 // Decrypt takes a decrypt request and decrypts the provided ciphertext with the provided key, returning the decrypted
