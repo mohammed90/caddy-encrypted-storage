@@ -124,6 +124,49 @@ https://example.com {
 }
 ```
 
+### AWS KMS
+
+The `aws_kms` key type uses a key managed by [AWS KMS](https://aws.amazon.com/kms/). Only `arn` is required:
+
+```caddyfile
+{
+	storage encrypted {
+		backend file_system {
+			root /var/caddy/storage
+		}
+		provider local {
+			key aws_kms {
+				arn arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab
+				role arn:aws:iam::111122223333:role/caddy
+				context app caddy
+				aws_profile production
+			}
+		}
+	}
+}
+```
+
+- `arn`: the ARN of the KMS key or alias. The AWS region is derived from it.
+- `role`: the ARN of an IAM role to assume when accessing the key.
+- `context`: a key and value of the [encryption context](https://docs.aws.amazon.com/kms/latest/developerguide/encrypt_context.html). Repeat it to add more pairs. The encryption context is not secret; it is stored in plaintext along with the encrypted data.
+- `aws_profile`: the name of the profile to use from the AWS shared configuration files.
+
+Credentials are obtained from the [default AWS credential chain](https://docs.aws.amazon.com/sdkref/latest/guide/standardized-credentials.html), e.g. the `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` environment variables, the shared configuration files, or the role of the instance or container. The identity used needs the `kms:Encrypt` and `kms:Decrypt` permissions on the key.
+
+The equivalent JSON for the key is:
+
+```json
+{
+	"type": "aws_kms",
+	"arn": "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+	"role": "arn:aws:iam::111122223333:role/caddy",
+	"context": {
+		"app": "caddy"
+	},
+	"aws_profile": "production"
+}
+```
+
 ### Remote provider
 
 The `remote` provider sends SOPS key-service gRPC requests to the configured address for data-key encryption and decryption. The remote endpoint must implement the SOPS `KeyService` protocol. Configure the endpoint and the public key information used to wrap data keys:
