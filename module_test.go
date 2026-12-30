@@ -419,6 +419,50 @@ func TestCaddyfileAdaptToJSON(t *testing.T) {
 	}
 }`,
 		},
+		{
+			name: "aws kms key",
+			input: fmt.Sprintf(`{
+	storage encrypted {
+		backend file_system {
+			root /var/caddy/storage
+		}
+		provider local {
+			key aws_kms {
+				arn %s
+				role %s
+				context app caddy
+				aws_profile production
+			}
+		}
+	}
+}
+`, awsKMSArn, awsRoleArn),
+			output: `{
+	"storage": {
+		"backend": {
+			"module": "file_system",
+			"root": "/var/caddy/storage"
+		},
+		"encryption": [
+			{
+				"keys": [
+					{
+						"arn": "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+						"aws_profile": "production",
+						"context": {
+							"app": "caddy"
+						},
+						"role": "arn:aws:iam::111122223333:role/caddy",
+						"type": "aws_kms"
+					}
+				],
+				"provider": "local"
+			}
+		],
+		"module": "encrypted"
+	}
+}`,
+		},
 	}
 	for i, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {

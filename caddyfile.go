@@ -183,3 +183,56 @@ func (s *GCPKMS) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
 	}
 	return nil
 }
+
+func (s *AWSKMS) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
+	if !d.Next() {
+		return d.ArgErr()
+	}
+	if d.NextArg() {
+		return d.ArgErr()
+	}
+	for nesting := d.Nesting(); d.NextBlock(nesting); {
+		param := d.Val()
+		args := d.RemainingArgs()
+		switch param {
+		case "arn":
+			if len(args) != 1 {
+				return d.ArgErr()
+			}
+			if len(s.ARN) > 0 {
+				return d.Err("arn already specified")
+			}
+			s.ARN = args[0]
+		case "role":
+			if len(args) != 1 {
+				return d.ArgErr()
+			}
+			if len(s.Role) > 0 {
+				return d.Err("role already specified")
+			}
+			s.Role = args[0]
+		case "context":
+			if len(args) != 2 {
+				return d.ArgErr()
+			}
+			if _, ok := s.Context[args[0]]; ok {
+				return d.Errf("context '%s' already specified", args[0])
+			}
+			if s.Context == nil {
+				s.Context = make(map[string]string)
+			}
+			s.Context[args[0]] = args[1]
+		case "aws_profile":
+			if len(args) != 1 {
+				return d.ArgErr()
+			}
+			if len(s.AWSProfile) > 0 {
+				return d.Err("aws_profile already specified")
+			}
+			s.AWSProfile = args[0]
+		default:
+			return d.Errf("unrecognized parameter '%s'", param)
+		}
+	}
+	return nil
+}
